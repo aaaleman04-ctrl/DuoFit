@@ -1,0 +1,166 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { Flame, Lock, Trophy } from 'lucide-react';
+import { Badge, Card, GenderAvatar, ProgressBar } from '@/components/ui/primitives';
+import { MilestoneCard } from '@/components/feed/MilestoneCard';
+import { calculateStreakMetrics } from '@/lib/calculations';
+import { useAppStore, useCurrentProfile, usePartnerProfile } from '@/store/useAppStore';
+import type { MilestoneType } from '@/lib/types';
+import { cn } from '@/lib/utils';
+
+export default function FeedPage() {
+  const profile = useCurrentProfile();
+  const partner = usePartnerProfile();
+  const profiles = useAppStore((s) => s.profiles);
+  const sessions = useAppStore((s) => s.sessions);
+  const outdoorWorkouts = useAppStore((s) => s.outdoorWorkouts);
+  const milestones = useAppStore((s) => s.milestones);
+  const interactions = useAppStore((s) => s.interactions);
+  const toggleReaction = useAppStore((s) => s.toggleReaction);
+  const addComment = useAppStore((s) => s.addComment);
+
+  const [filter, setFilter] = useState<MilestoneType | 'all'>('all');
+
+  const filtered = useMemo(
+    () =>
+      [...milestones]
+        .filter((m) => filter === 'all' || m.milestone_type === filter)
+        .sort((a, b) => b.achieved_at.localeCompare(a.achieved_at)),
+    [milestones, filter]
+  );
+
+  const myStats = useMemo(
+    () => (profile ? calculateStreakMetrics(sessions, outdoorWorkouts, profile.id) : null),
+    [sessions, outdoorWorkouts, profile]
+  );
+  const partnerStats = useMemo(
+    () => (partner ? calculateStreakMetrics(sessions, outdoorWorkouts, partner.id) : null),
+    [sessions, outdoorWorkouts, partner]
+  );
+
+  if (!profile) return null;
+
+  return (
+    <div className="space-y-4 animate-fade-up">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-[var(--text)]">
+            Gym Duo Feed
+          </h1>
+          <p className="text-xs text-[var(--text-muted)]">
+            Espacio privado entre ambos para celebrar constancia y récords.
+          </p>
+        </div>
+        <Badge tone="neutral">
+          <Lock className="h-3 w-3" />
+          Sin biometría
+        </Badge>
+      </div>
+
+      {/* Friendly Weekly Comparison */}
+      {myStats && (
+        <Card className="p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-bold text-[var(--text)]">
+              <Trophy className="h-4 w-4 text-amber-400" />
+              <span>Comparativa Amistosa</span>
+            </div>
+            <span className="text-[11px] font-semibold text-[var(--text-muted)]">Esta semana / Mes</span>
+          </div>
+
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2">
+                  <GenderAvatar name={profile.full_name} gender={profile.gender} size="sm" />
+                  <span className="font-bold text-[var(--text)]">{profile.full_name}</span>
+                </div>
+                <div className="flex items-center gap-2 tabular-nums">
+                  <span className="inline-flex items-center gap-1 font-extrabold text-[var(--accent-bright)]">
+                    <Flame className="h-3.5 w-3.5" />
+                    {myStats.weeklyTotal}/{profile.weekly_goal}
+                  </span>
+                  <span className="text-[11px] text-[var(--text-soft)]">
+                    ({myStats.monthlyTotal} mes)
+                  </span>
+                </div>
+              </div>
+              <ProgressBar value={(myStats.weeklyTotal / profile.weekly_goal) * 100} />
+            </div>
+
+            {partner && partnerStats && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <GenderAvatar name={partner.full_name} gender={partner.gender} size="sm" />
+                    <span className="font-bold text-[var(--text)]">{partner.full_name}</span>
+                  </div>
+                  <div className="flex items-center gap-2 tabular-nums">
+                    <span className="inline-flex items-center gap-1 font-extrabold text-[var(--partner)]">
+                      <Flame className="h-3.5 w-3.5" />
+                      {partnerStats.weeklyTotal}/{partner.weekly_goal}
+                    </span>
+                    <span className="text-[11px] text-[var(--text-soft)]">
+                      ({partnerStats.monthlyTotal} mes)
+                    </span>
+                  </div>
+                </div>
+                <ProgressBar
+                  value={(partnerStats.weeklyTotal / partner.weekly_goal) * 100}
+                  barClassName="bg-[var(--partner)]"
+                />
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {/* Filter Pills */}
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        {[
+          { key: 'all', label: 'Todos' },
+          { key: 'pr_broken', label: 'PRs' },
+          { key: 'workout_completed', label: 'Rutinas' },
+          { key: 'outdoor_completed', label: 'Outdoor' },
+          { key: 'weekly_streak', label: 'Rachas' },
+        ].map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            onClick={() => setFilter(f.key as MilestoneType | 'all')}
+            className={cn(
+              'shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+              filter === f.key
+                ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)]'
+            )}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Milestone Feed Cards */}
+      <div className="space-y-3">
+        {filtered.map((ms) => (
+          <MilestoneCard
+            key={ms.id}
+            milestone={ms}
+            author={profiles.find((p) => p.id === ms.user_id)}
+            currentUserId={profile.id}
+            profiles={profiles}
+            interactions={interactions.filter((i) => i.milestone_id === ms.id)}
+            onToggleReaction={(id, code) => void toggleReaction(id, code)}
+            onAddComment={(id, text) => void addComment(id, text)}
+          />
+        ))}
+        {filtered.length === 0 && (
+          <Card className="p-8 text-center text-xs text-[var(--text-muted)]">
+            No hay hitos registrados en esta categoría todavía.
+          </Card>
+        )}
+      </div>
+    </div>
+  );
+}
