@@ -51,8 +51,31 @@ export default function LoginPage() {
     setLoading(false);
 
     if (res.error) {
-      pushToast({ title: 'No se pudo iniciar sesión', description: res.error, type: 'error' });
+      pushToast({
+        title: tab === 'login' ? 'No se pudo iniciar sesión' : 'No se pudo crear la cuenta',
+        description: res.error,
+        type: 'error',
+      });
       return;
+    }
+
+    if (tab === 'signup' && 'needsEmailConfirmation' in res && res.needsEmailConfirmation) {
+      pushToast({
+        title: 'Revisa tu correo',
+        description:
+          'Te enviamos un enlace de confirmación. Si prefieres acceso inmediato, desactiva "Confirm email" en Supabase Auth.',
+        type: 'info',
+      });
+      setTab('login');
+      return;
+    }
+
+    if (tab === 'signup') {
+      pushToast({
+        title: 'Cuenta creada',
+        description: 'Sesión iniciada correctamente.',
+        type: 'success',
+      });
     }
     router.replace(tab === 'signup' ? '/onboarding' : '/');
   };
@@ -188,7 +211,7 @@ export default function LoginPage() {
             <ShieldCheck className="h-3.5 w-3.5 text-[var(--success)]" />
             <span>
               {supabaseReady
-                ? 'Conectado a Supabase Auth + RLS'
+                ? 'Conectado a Supabase Auth + Callback SSR'
                 : 'Sin .env.local detectado · Acceso instantáneo local'}
             </span>
           </div>

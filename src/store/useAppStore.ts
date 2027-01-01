@@ -27,6 +27,7 @@ import type {
   BiometricLog,
   DistanceUnit,
   Exercise,
+  MenstrualPhase,
   MilestoneInteraction,
   MuscleGroup,
   OutdoorActivityType,
@@ -116,7 +117,7 @@ interface AppState {
     password: string;
     fullName: string;
     gender: UserGender;
-  }) => Promise<{ error?: string }>;
+  }) => Promise<{ error?: string; needsEmailConfirmation?: boolean }>;
   signOut: () => Promise<void>;
   resetDemoData: () => void;
 
@@ -137,7 +138,8 @@ interface AppState {
   clonePartnerRoutine: (routineId: string) => Promise<Routine | null>;
 
   // Active Workout Player
-  startWorkout: (routineId: string, sleepHours: number) => boolean;
+  startWorkout: (routineId: string, sleepHours: number, menstrualPhase?: MenstrualPhase | null) => boolean;
+  substituteActiveExercise: (exerciseIdx: number, newExercise: Exercise) => void;
   updateActiveSet: (exerciseIdx: number, setIdx: number, patch: { weight_display?: string; reps?: string; is_completed?: boolean }) => void;
   addSetToActiveExercise: (exerciseIdx: number) => void;
   removeSetFromActiveExercise: (exerciseIdx: number, setIdx: number) => void;
@@ -157,6 +159,27 @@ interface AppState {
   // Feed Interactions
   toggleReaction: (milestoneId: string, code: ReactionCode) => Promise<void>;
   addComment: (milestoneId: string, text: string) => Promise<void>;
+  publishTrainingNowStatus: (note?: string) => Promise<ActivityMilestone | null>;
+}
+
+function mapAuthErrorToSpanish(message: string): string {
+  const m = message.toLowerCase();
+  if (m.includes('invalid login credentials') || m.includes('invalid_credentials')) {
+    return 'Correo o contraseña incorrectos. Verifica tus datos e inténtalo de nuevo.';
+  }
+  if (m.includes('user already registered') || m.includes('already been registered')) {
+    return 'Este correo ya está registrado. Cambia a "Iniciar sesión" para entrar.';
+  }
+  if (m.includes('rate limit') || m.includes('too many requests') || m.includes('email rate limit')) {
+    return 'Se alcanzó el límite temporal de solicitudes de correo. Espera unos minutos o desactiva la confirmación por correo en Supabase.';
+  }
+  if (m.includes('email not confirmed')) {
+    return 'Tu correo aún no ha sido confirmado. Revisa tu bandeja de entrada o desactiva "Confirm email" en Supabase Auth.';
+  }
+  if (m.includes('password should be at least')) {
+    return 'La contraseña debe tener al menos 6 caracteres.';
+  }
+  return message;
 }
 
 const seedProfiles = createSeedProfiles();
@@ -290,8 +313,8 @@ export const useAppStore = create<AppState>()(
       signInWithSupabase: async (email, password) => {
         const supabase = createClient();
         if (!supabase) return { error: 'Supabase no está configurado en .env.local.' };
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) return { error: error.message };
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        if (error) return { error: mapAuthErrorToSpanish(error.message) };
         await get().initFromSupabase();
         return {};
       },
@@ -299,21 +322,41 @@ export const useAppStore = create<AppState>()(
       signUpWithSupabase: async ({ email, password, fullName, gender }) => {
         const supabase = createClient();
         if (!supabase) return { error: 'Supabase no está configurado en .env.local.' };
+        const siteUrl =
+          (process.env.NEXT_PUBLIC_SITE_URL || '').replace(/\/$/, '') ||
+          (typeof window !== 'undefined' ? window.location.origin : '');
+        const emailRedirectTo = siteUrl ? `${siteUrl}/auth/callback?next=/` : undefined;
+
         const { data, error } = await supabase.auth.signUp({
-          email,
+          email: email.trim(),
           password,
           options: {
+            emailRedirectTo,
             data: {
-              full_name: fullName,
+              full_name: fullName.trim(),
               gender,
             },
           },
         });
-        if (error) return { error: error.message };
+        if (error) return { error: mapAuthErrorToSpanish(error.message) };
+
+        // Si la confirmación de correo está desactivada, Supabase devuelve sesión inmediata
         if (data.session) {
           await get().initFromSupabase();
+          return { needsEmailConfirmation: false };
         }
-        return {};
+
+        // Respaldo: intentar iniciar sesión inmediatamente por si la confirmación está desactivada
+        const loginAttempt = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (!loginAttempt.error && loginAttempt.data.session) {
+          await get().initFromSupabase();
+          return { needsEmailConfirmation: false };
+        }
+
+        return { needsEmailConfirmation: true };
       },
 
       signOut: async () => {
@@ -622,7 +665,7 @@ export const useAppStore = create<AppState>()(
         });
       },
 
-      startWorkout: (routineId, sleepHours) => {
+      startWorkout: (routineId, sleepHours, menstrualPhase = null) => {
         const state = get();
         const userId = state.currentUserId;
         const profile = state.profiles.find((p) => p.id === userId);
@@ -639,6 +682,7 @@ export const useAppStore = create<AppState>()(
           routine_name: routine.name,
           started_at: new Date().toISOString(),
           sleep_hours: Math.max(0, Math.min(16, sleepHours)),
+          menstrual_phase: profile.gender === 'female' ? menstrualPhase ?? null : null,
           weight_unit: unit,
           current_exercise_index: 0,
           rest_timer_end_at: null,
@@ -684,6 +728,55 @@ export const useAppStore = create<AppState>()(
 
         set({ activeWorkout: draft, lastSummary: null });
         return true;
+      },
+
+      substituteActiveExercise: (exerciseIdx, newExercise) => {
+        const state = get();
+        const draft = state.activeWorkout;
+        const userId = state.currentUserId;
+        if (!draft || !userId) return;
+        const current = draft.exercises[exerciseIdx];
+        if (!current) return;
+
+        // Buscar referencia histórica del ejercicio sustituto seleccionado
+        const userSessions = state.sessions.filter((s) => s.user_id === userId);
+        const subHistory = getExerciseHistoryReference(
+          userSessions,
+          newExercise.id,
+          current.target_reps_max,
+          draft.weight_unit
+        );
+        const defaultWeight = subHistory
+          ? String(kgToDisplay(subHistory.max_weight_kg, draft.weight_unit, draft.weight_unit === 'lbs' ? 0 : 1))
+          : '';
+
+        // Reemplazo EXCLUSIVO en el estado de la sesión activa (NO modifica routines ni routine_exercises)
+        set((s) => {
+          if (!s.activeWorkout) return {};
+          const exercises = s.activeWorkout.exercises.map((ex, i) => {
+            if (i !== exerciseIdx) return ex;
+            return {
+              ...ex,
+              exercise_id: newExercise.id,
+              exercise_name: newExercise.name,
+              muscle_group: newExercise.muscle_group,
+              equipment: newExercise.equipment || 'Libre',
+              is_substituted: true,
+              original_exercise_name: ex.original_exercise_name || ex.exercise_name,
+              status: 'pending' as const,
+              sets: Array.from({ length: ex.target_sets }, (_, sIdx) => ({
+                id: uid('set'),
+                set_number: sIdx + 1,
+                weight_display: defaultWeight,
+                reps: subHistory?.sets[sIdx]?.reps
+                  ? String(subHistory.sets[sIdx].reps)
+                  : String(ex.target_reps_max),
+                is_completed: false,
+              })),
+            };
+          });
+          return { activeWorkout: { ...s.activeWorkout, exercises } };
+        });
       },
 
       updateActiveSet: (exerciseIdx, setIdx, patch) => {
@@ -873,6 +966,7 @@ export const useAppStore = create<AppState>()(
               reps: 0,
               is_completed: false,
               is_skipped_exercise: true,
+              is_substituted: Boolean(ex.is_substituted),
               is_pr: false,
               performed_at: completedAt,
             });
@@ -916,6 +1010,7 @@ export const useAppStore = create<AppState>()(
               reps,
               is_completed: isDone,
               is_skipped_exercise: false,
+              is_substituted: Boolean(ex.is_substituted),
               is_pr: isPr,
               performed_at: completedAt,
             });
@@ -944,6 +1039,7 @@ export const useAppStore = create<AppState>()(
           completed_at: completedAt,
           duration_seconds: durationSeconds,
           sleep_hours: draft.sleep_hours,
+          menstrual_phase: profile.gender === 'female' ? draft.menstrual_phase ?? null : null,
           total_exercises: totalExercises,
           completed_exercises: completedExercisesCount,
           skipped_exercises: skippedExercisesCount,
@@ -1030,6 +1126,7 @@ export const useAppStore = create<AppState>()(
               completed_at: session.completed_at,
               duration_seconds: session.duration_seconds,
               sleep_hours: session.sleep_hours,
+              menstrual_phase: session.menstrual_phase ?? null,
               total_exercises: session.total_exercises,
               completed_exercises: session.completed_exercises,
               skipped_exercises: session.skipped_exercises,
@@ -1055,6 +1152,7 @@ export const useAppStore = create<AppState>()(
               reps: st.reps,
               is_completed: st.is_completed,
               is_skipped_exercise: st.is_skipped_exercise,
+              is_substituted: Boolean(st.is_substituted),
               is_pr: st.is_pr,
             }))
           );
@@ -1251,6 +1349,58 @@ export const useAppStore = create<AppState>()(
             comment_text: clean,
           });
         }
+      },
+
+      publishTrainingNowStatus: async (note) => {
+        const userId = get().currentUserId;
+        const profile = get().profiles.find((p) => p.id === userId);
+        if (!userId || !profile) return null;
+
+        const now = new Date().toISOString();
+        const activeName = get().activeWorkout?.routine_name;
+        const title = activeName
+          ? `Está entrenando ahora: ${activeName}`
+          : 'Estoy entrenando ahora';
+        const subtitle =
+          note?.trim() || 'Dejando el aviso en el Duo Feed para motivar la sesión de hoy.';
+
+        const milestone: ActivityMilestone = {
+          id: uid('ms'),
+          user_id: userId,
+          milestone_type: 'training_now',
+          title,
+          subtitle,
+          metadata: {
+            live_status: true,
+            routine_name: activeName || null,
+          },
+          achieved_at: now,
+          created_at: now,
+        };
+
+        if (get().mode === 'supabase') {
+          const supabase = createClient();
+          const { data } = await supabase!
+            .from('activity_milestones')
+            .insert({
+              user_id: userId,
+              milestone_type: milestone.milestone_type,
+              title: milestone.title,
+              subtitle: milestone.subtitle,
+              metadata: milestone.metadata,
+              achieved_at: milestone.achieved_at,
+            })
+            .select()
+            .single();
+          if (data?.id) {
+            milestone.id = data.id;
+          }
+        }
+
+        set((s) => ({
+          milestones: [milestone, ...s.milestones],
+        }));
+        return milestone;
       },
     }),
     {

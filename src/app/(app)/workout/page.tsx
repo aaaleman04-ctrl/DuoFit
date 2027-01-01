@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
+  ArrowLeftRight,
+  CalendarHeart,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -21,7 +23,8 @@ import {
   X,
 } from 'lucide-react';
 import { Badge, Button, Card, ProgressBar } from '@/components/ui/primitives';
-import { REST_PRESETS } from '@/lib/constants';
+import { ExercisePickerModal } from '@/components/workouts/ExercisePickerModal';
+import { MENSTRUAL_PHASE_LABELS, REST_PRESETS } from '@/lib/constants';
 import { getExerciseHistoryReference } from '@/lib/calculations';
 import { useAppStore, useCurrentProfile } from '@/store/useAppStore';
 import { useToastStore } from '@/store/useToastStore';
@@ -45,6 +48,7 @@ export default function WorkoutPlayerPage() {
   const sessions = useAppStore((s) => s.sessions);
 
   const updateActiveSet = useAppStore((s) => s.updateActiveSet);
+  const substituteActiveExercise = useAppStore((s) => s.substituteActiveExercise);
   const addSetToActiveExercise = useAppStore((s) => s.addSetToActiveExercise);
   const removeSetFromActiveExercise = useAppStore((s) => s.removeSetFromActiveExercise);
   const setActiveExerciseIndex = useAppStore((s) => s.setActiveExerciseIndex);
@@ -61,6 +65,7 @@ export default function WorkoutPlayerPage() {
   const [restRemaining, setRestRemaining] = useState(0);
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const [substituteOpen, setSubstituteOpen] = useState(false);
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
 
   // Global workout timer
@@ -368,19 +373,45 @@ export default function WorkoutPlayerPage() {
       {/* Main Current Exercise Panel */}
       <div className="flex-1 space-y-4 px-4 pt-4">
         <div className="space-y-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <Badge tone="accent">{currentEx.muscle_group}</Badge>
-            <Badge tone="neutral">{currentEx.equipment}</Badge>
-            <Badge tone="neutral">
-              Obj: {currentEx.target_sets} x {currentEx.target_reps_min}–{currentEx.target_reps_max}
-            </Badge>
-            {currentEx.status === 'skipped' && <Badge tone="warning">Omitido</Badge>}
-            {currentEx.status === 'completed' && <Badge tone="success">Completado</Badge>}
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Badge tone="accent">{currentEx.muscle_group}</Badge>
+              <Badge tone="neutral">{currentEx.equipment}</Badge>
+              <Badge tone="neutral">
+                Obj: {currentEx.target_sets} x {currentEx.target_reps_min}–{currentEx.target_reps_max}
+              </Badge>
+              {currentEx.is_substituted && <Badge tone="warning">Sustituido</Badge>}
+              {currentEx.status === 'skipped' && <Badge tone="warning">Omitido</Badge>}
+              {currentEx.status === 'completed' && <Badge tone="success">Completado</Badge>}
+              {activeWorkout.menstrual_phase && profile.gender === 'female' && (
+                <Badge tone="partner">
+                  <CalendarHeart className="h-3 w-3" />
+                  {MENSTRUAL_PHASE_LABELS[activeWorkout.menstrual_phase]}
+                </Badge>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSubstituteOpen(true)}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5 text-[11px] font-bold text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--accent-bright)] transition-colors cursor-pointer"
+              title="Sustituir solo en esta sesión"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              <span>Sustituir</span>
+            </button>
           </div>
 
-          <h1 className="text-2xl font-extrabold tracking-tight text-[var(--text)] leading-tight">
-            {currentEx.exercise_name}
-          </h1>
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-[var(--text)] leading-tight">
+              {currentEx.exercise_name}
+            </h1>
+            {currentEx.is_substituted && currentEx.original_exercise_name && (
+              <p className="mt-0.5 text-[11px] text-[var(--text-soft)]">
+                Reemplaza a {currentEx.original_exercise_name} solo hoy (rutina base intacta)
+              </p>
+            )}
+          </div>
 
           {/* Historical Reference + Smart Coach Suggestion */}
           <div className="space-y-1.5">
@@ -601,6 +632,21 @@ export default function WorkoutPlayerPage() {
           </Button>
         </div>
       </div>
+
+      <ExercisePickerModal
+        open={substituteOpen}
+        onClose={() => setSubstituteOpen(false)}
+        alreadySelectedIds={[currentEx.exercise_id]}
+        onSelect={(ex) => {
+          substituteActiveExercise(currentIdx, ex);
+          setSubstituteOpen(false);
+          pushToast({
+            title: 'Ejercicio sustituido solo para hoy',
+            description: `Ahora ejecutando ${ex.name}. Tu rutina base no fue modificada.`,
+            type: 'info',
+          });
+        }}
+      />
     </div>
   );
 }

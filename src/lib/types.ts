@@ -18,7 +18,9 @@ export type MilestoneType =
   | 'workout_completed'
   | 'pr_broken'
   | 'weekly_streak'
-  | 'outdoor_completed';
+  | 'outdoor_completed'
+  | 'training_now';
+export type MenstrualPhase = 'menstrual' | 'follicular' | 'ovulatory' | 'luteal';
 export type InteractionType = 'reaction' | 'comment';
 export type ReactionCode = 'applause' | 'flame' | 'trophy' | 'biceps';
 
@@ -105,6 +107,7 @@ export interface SessionSet {
   reps: number;
   is_completed: boolean;
   is_skipped_exercise: boolean;
+  is_substituted?: boolean;
   is_pr: boolean;
   performed_at: string;
 }
@@ -118,6 +121,7 @@ export interface WorkoutSession {
   completed_at: string | null;
   duration_seconds: number;
   sleep_hours: number;
+  menstrual_phase?: MenstrualPhase | null;
   total_exercises: number;
   completed_exercises: number;
   skipped_exercises: number;
@@ -190,6 +194,8 @@ export interface ActiveWorkoutExerciseDraft {
   target_reps_max: number;
   rest_seconds: number;
   status: 'pending' | 'completed' | 'skipped';
+  is_substituted?: boolean;
+  original_exercise_name?: string | null;
   sets: ActiveWorkoutSetDraft[];
 }
 
@@ -199,6 +205,7 @@ export interface ActiveWorkoutDraft {
   routine_name: string;
   started_at: string; // ISO
   sleep_hours: number;
+  menstrual_phase?: MenstrualPhase | null;
   weight_unit: WeightUnit;
   current_exercise_index: number;
   exercises: ActiveWorkoutExerciseDraft[];

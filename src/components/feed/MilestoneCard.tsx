@@ -9,6 +9,7 @@ import {
   Hand,
   MessageCircle,
   Mountain,
+  Radio,
   Send,
   Trophy,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ const MILESTONE_META = {
   pr_broken: { label: 'Récord Personal', icon: Trophy },
   weekly_streak: { label: 'Racha Semanal', icon: Flame },
   outdoor_completed: { label: 'Outdoor', icon: Mountain },
+  training_now: { label: 'En Vivo', icon: Radio },
 };
 
 export function MilestoneCard({

@@ -15,6 +15,8 @@ import {
 } from 'date-fns';
 import { es } from 'date-fns/locale';
 import {
+  ArrowLeftRight,
+  CalendarHeart,
   ChevronLeft,
   ChevronRight,
   Dumbbell,
@@ -25,10 +27,12 @@ import {
 import { Badge, Card, Modal } from '@/components/ui/primitives';
 import {
   BiometricTrendChart,
+  CyclePhasePerformanceChart,
   OutdoorElevationChart,
   SleepVolumeCorrelationChart,
   StrengthProgressionChart,
 } from '@/components/charts/AnalyticsCharts';
+import { MENSTRUAL_PHASE_LABELS } from '@/lib/constants';
 import { useAppStore, useCurrentProfile } from '@/store/useAppStore';
 import {
   cn,
@@ -247,6 +251,9 @@ export default function CalendarAnalyticsPage() {
         <div className="space-y-4">
           <BiometricTrendChart logs={myBiometrics} unit={weightUnit} />
           <StrengthProgressionChart sessions={mySessions} unit={weightUnit} />
+          {profile.gender === 'female' && (
+            <CyclePhasePerformanceChart sessions={mySessions} unit={weightUnit} />
+          )}
           <SleepVolumeCorrelationChart sessions={mySessions} unit={weightUnit} />
           <OutdoorElevationChart outdoor={myOutdoor} distanceUnit={distanceUnit} />
         </div>
@@ -276,9 +283,15 @@ export default function CalendarAnalyticsPage() {
                   className="rounded-2xl border border-[var(--border)] bg-[var(--bg-input)] p-3.5 space-y-3"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <Dumbbell className="h-4 w-4 text-[var(--accent-bright)]" />
                       <h3 className="text-sm font-extrabold text-[var(--text)]">{s.routine_name}</h3>
+                      {s.menstrual_phase && profile.gender === 'female' && (
+                        <Badge tone="partner">
+                          <CalendarHeart className="h-3 w-3" />
+                          {MENSTRUAL_PHASE_LABELS[s.menstrual_phase]}
+                        </Badge>
+                      )}
                     </div>
                     <Badge tone="accent">{s.completion_pct}%</Badge>
                   </div>
@@ -311,6 +324,7 @@ export default function CalendarAnalyticsPage() {
                     {Array.from(grouped.entries()).map(([exName, sets]) => {
                       const skipped = sets.some((st) => st.is_skipped_exercise);
                       const hasPr = sets.some((st) => st.is_pr);
+                      const substituted = sets.some((st) => st.is_substituted);
                       return (
                         <div
                           key={exName}
@@ -318,6 +332,14 @@ export default function CalendarAnalyticsPage() {
                         >
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span className="truncate font-semibold text-[var(--text)]">{exName}</span>
+                            {substituted && (
+                              <span
+                                title="Ejercicio sustituido en esta sesión"
+                                className="inline-flex items-center text-[var(--warning)] shrink-0"
+                              >
+                                <ArrowLeftRight className="h-3 w-3" />
+                              </span>
+                            )}
                             {hasPr && <Trophy className="h-3.5 w-3.5 text-amber-400 shrink-0" />}
                           </div>
                           <span className="shrink-0 text-right text-[11px] text-[var(--text-muted)] tabular-nums">

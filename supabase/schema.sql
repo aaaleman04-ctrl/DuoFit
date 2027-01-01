@@ -51,7 +51,8 @@ do $$ begin
     'workout_completed',
     'pr_broken',
     'weekly_streak',
-    'outdoor_completed'
+    'outdoor_completed',
+    'training_now'
   );
 exception when duplicate_object then null; end $$;
 
@@ -179,6 +180,10 @@ create table if not exists public.workout_sessions (
   completed_at timestamptz,
   duration_seconds integer not null default 0 check (duration_seconds >= 0),
   sleep_hours numeric(3, 1) not null check (sleep_hours between 0 and 16),
+  menstrual_phase text check (
+    menstrual_phase is null
+    or menstrual_phase in ('menstrual', 'follicular', 'ovulatory', 'luteal')
+  ),
   total_exercises integer not null default 0 check (total_exercises >= 0),
   completed_exercises integer not null default 0 check (completed_exercises >= 0),
   skipped_exercises integer not null default 0 check (skipped_exercises >= 0),
@@ -204,6 +209,7 @@ create table if not exists public.session_sets (
   reps integer not null default 0 check (reps >= 0),
   is_completed boolean not null default false,
   is_skipped_exercise boolean not null default false,
+  is_substituted boolean not null default false,
   is_pr boolean not null default false,
   performed_at timestamptz not null default timezone('utc', now())
 );

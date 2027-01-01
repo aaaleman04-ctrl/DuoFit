@@ -18,7 +18,7 @@ import { PreStartSleepModal } from '@/components/workouts/PreStartSleepModal';
 import { ExercisePickerModal } from '@/components/workouts/ExercisePickerModal';
 import { useAppStore, useCurrentProfile, usePartnerProfile } from '@/store/useAppStore';
 import { useToastStore } from '@/store/useToastStore';
-import type { Routine } from '@/lib/types';
+import type { MenstrualPhase, Routine } from '@/lib/types';
 
 export default function RoutinesPage() {
   const router = useRouter();
@@ -83,9 +83,9 @@ export default function RoutinesPage() {
     });
   };
 
-  const handleConfirmStart = (sleepHours: number) => {
+  const handleConfirmStart = (sleepHours: number, menstrualPhase?: MenstrualPhase | null) => {
     if (!startTarget) return;
-    const ok = startWorkout(startTarget.id, sleepHours);
+    const ok = startWorkout(startTarget.id, sleepHours, menstrualPhase);
     setStartTarget(null);
     if (ok) {
       router.push('/workout');

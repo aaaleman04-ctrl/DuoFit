@@ -4,6 +4,7 @@ import { calculateBMI, estimateBodyFatPct } from './calculations';
 import type {
   ActivityMilestone,
   BiometricLog,
+  MenstrualPhase,
   MilestoneInteraction,
   OutdoorWorkout,
   Profile,
@@ -300,6 +301,7 @@ function buildSession(params: {
   daysAgo: number;
   durationSec: number;
   sleepHours: number;
+  menstrualPhase?: MenstrualPhase | null;
   completionPct?: number;
   exercises: Array<{ name: string; weightKg: number; reps: number[]; isPr?: boolean }>;
 }): WorkoutSession {
@@ -337,6 +339,7 @@ function buildSession(params: {
     completed_at: completed,
     duration_seconds: params.durationSec,
     sleep_hours: params.sleepHours,
+    menstrual_phase: params.menstrualPhase ?? null,
     total_exercises: params.exercises.length,
     completed_exercises: params.exercises.length,
     skipped_exercises: 0,
@@ -451,6 +454,7 @@ export function createSeedSessions(): WorkoutSession[] {
       daysAgo: 15,
       durationSec: 3200,
       sleepHours: 7.5,
+      menstrualPhase: 'follicular',
       exercises: [
         { name: 'Hip Thrust con Barra', weightKg: 61.2, reps: [12, 12, 12] }, // ~135 lbs
         { name: 'Peso Muerto Rumano', weightKg: 43.1, reps: [12, 12, 11] },
@@ -465,6 +469,7 @@ export function createSeedSessions(): WorkoutSession[] {
       daysAgo: 9,
       durationSec: 2940,
       sleepHours: 8.0,
+      menstrualPhase: 'ovulatory',
       exercises: [
         { name: 'Jalón al Pecho', weightKg: 34.0, reps: [12, 12, 12] },
         { name: 'Remo en Polea Baja', weightKg: 31.8, reps: [12, 12, 11] },
@@ -479,6 +484,7 @@ export function createSeedSessions(): WorkoutSession[] {
       daysAgo: 3,
       durationSec: 3360,
       sleepHours: 7.8,
+      menstrualPhase: 'luteal',
       exercises: [
         { name: 'Hip Thrust con Barra', weightKg: 70.3, reps: [12, 12, 12], isPr: true }, // ~155 lbs PR!
         { name: 'Peso Muerto Rumano', weightKg: 45.4, reps: [12, 12, 12] },

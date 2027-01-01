@@ -27,7 +27,7 @@ import {
 import { useAppStore, useCurrentProfile, usePartnerProfile } from '@/store/useAppStore';
 import { useToastStore } from '@/store/useToastStore';
 import { formatDateShort, formatWeight, kgToDisplay } from '@/lib/utils';
-import type { Routine } from '@/lib/types';
+import type { MenstrualPhase, Routine } from '@/lib/types';
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -110,9 +110,9 @@ export default function DashboardPage() {
   const greeting =
     greetingHour < 12 ? 'Buenos días' : greetingHour < 19 ? 'Buenas tardes' : 'Buenas noches';
 
-  const handleConfirmStart = (sleepHours: number) => {
+  const handleConfirmStart = (sleepHours: number, menstrualPhase?: MenstrualPhase | null) => {
     if (!selectedRoutine) return;
-    const ok = startWorkout(selectedRoutine.id, sleepHours);
+    const ok = startWorkout(selectedRoutine.id, sleepHours, menstrualPhase);
     setSelectedRoutine(null);
     if (ok) {
       router.push('/workout');

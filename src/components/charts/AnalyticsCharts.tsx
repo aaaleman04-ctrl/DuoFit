@@ -15,9 +15,11 @@ import {
   YAxis,
 } from 'recharts';
 import { Card } from '@/components/ui/primitives';
+import { MENSTRUAL_PHASES } from '@/lib/constants';
 import type {
   BiometricLog,
   DistanceUnit,
+  MenstrualPhase,
   OutdoorWorkout,
   WeightUnit,
   WorkoutSession,
@@ -318,6 +320,110 @@ export function OutdoorElevationChart({
           </BarChart>
         </ResponsiveContainer>
       </div>
+    </Card>
+  );
+}
+
+export function CyclePhasePerformanceChart({
+  sessions,
+  unit,
+}: {
+  sessions: WorkoutSession[];
+  unit: WeightUnit;
+}) {
+  const data = useMemo(() => {
+    const map = new Map<
+      MenstrualPhase,
+      { volumesKg: number[]; completions: number[]; count: number }
+    >();
+    for (const p of MENSTRUAL_PHASES) {
+      map.set(p.value, { volumesKg: [], completions: [], count: 0 });
+    }
+    for (const s of sessions) {
+      if (s.status !== 'completed' || !s.menstrual_phase) continue;
+      const bucket = map.get(s.menstrual_phase);
+      if (!bucket) continue;
+      bucket.volumesKg.push(s.total_volume_kg);
+      bucket.completions.push(s.completion_pct);
+      bucket.count += 1;
+    }
+
+    return MENSTRUAL_PHASES.map((p) => {
+      const b = map.get(p.value)!;
+      const avgVolKg =
+        b.count > 0 ? b.volumesKg.reduce((a, c) => a + c, 0) / b.count : 0;
+      const avgComp =
+        b.count > 0 ? b.completions.reduce((a, c) => a + c, 0) / b.count : 0;
+      return {
+        phase: p.shortLabel,
+        volumenPromedio: Math.round(kgToDisplay(avgVolKg, unit, 0)),
+        cumplimientoPct: Math.round(avgComp),
+        sesiones: b.count,
+      };
+    });
+  }, [sessions, unit]);
+
+  const totalTagged = data.reduce((sum, d) => sum + d.sesiones, 0);
+
+  return (
+    <Card className="p-4 space-y-3">
+      <div>
+        <h3 className="text-sm font-bold text-[var(--text)]">
+          Rendimiento y Fuerza por Fase del Ciclo
+        </h3>
+        <p className="text-[11px] text-[var(--text-muted)]">
+          Volumen promedio ({unit}) y cumplimiento de rutina según la fase registrada
+        </p>
+      </div>
+
+      {totalTagged === 0 ? (
+        <div className="rounded-xl border border-dashed border-[var(--border-strong)] p-5 text-center text-xs text-[var(--text-muted)]">
+          Selecciona tu fase del ciclo al iniciar tus próximas rutinas para ver cómo varía tu fuerza durante el mes.
+        </div>
+      ) : (
+        <>
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="phase" tick={{ fill: 'var(--text-soft)', fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis yAxisId="left" tick={{ fill: 'var(--text-soft)', fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis yAxisId="right" orientation="right" tick={{ fill: 'var(--text-soft)', fontSize: 11 }} axisLine={false} tickLine={false} domain={[0, 100]} />
+                <Tooltip contentStyle={tooltipStyle} />
+                <Bar
+                  yAxisId="left"
+                  dataKey="volumenPromedio"
+                  name={`Vol. prom (${unit})`}
+                  fill="var(--accent)"
+                  radius={[6, 6, 0, 0]}
+                  barSize={26}
+                />
+                <Line
+                  yAxisId="right"
+                  type="monotone"
+                  dataKey="cumplimientoPct"
+                  name="% Cumplimiento"
+                  stroke="var(--accent-bright)"
+                  strokeWidth={2.5}
+                  dot={{ r: 4, fill: 'var(--accent-bright)' }}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="grid grid-cols-4 gap-2 text-center">
+            {data.map((item) => (
+              <div key={item.phase} className="rounded-xl bg-[var(--bg-input)] p-2">
+                <p className="text-[10px] font-semibold text-[var(--text-soft)] truncate">
+                  {item.phase}
+                </p>
+                <p className="text-xs font-extrabold text-[var(--text)] tabular-nums">
+                  {item.sesiones} {item.sesiones === 1 ? 'ses.' : 'ses.'}
+                </p>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </Card>
   );
 }

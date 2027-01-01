@@ -1,4 +1,23 @@
-import type { Exercise, MuscleGroup, OutdoorActivityType, ReactionCode } from './types';
+import type { Exercise, MenstrualPhase, MuscleGroup, OutdoorActivityType, ReactionCode } from './types';
+
+export const MENSTRUAL_PHASES: Array<{
+  value: MenstrualPhase;
+  label: string;
+  shortLabel: string;
+  hint: string;
+}> = [
+  { value: 'menstrual', label: 'Menstrual', shortLabel: 'Menstrual', hint: 'Prioriza técnica y recuperación' },
+  { value: 'follicular', label: 'Folicular', shortLabel: 'Folicular', hint: 'Buena energía para progresar' },
+  { value: 'ovulatory', label: 'Ovulatoria', shortLabel: 'Ovulatoria', hint: 'Pico potencial de fuerza' },
+  { value: 'luteal', label: 'Lútea', shortLabel: 'Lútea', hint: 'Escucha tu nivel de fatiga' },
+];
+
+export const MENSTRUAL_PHASE_LABELS: Record<MenstrualPhase, string> = {
+  menstrual: 'Menstrual',
+  follicular: 'Folicular',
+  ovulatory: 'Ovulatoria',
+  luteal: 'Lútea',
+};
 
 export const MUSCLE_GROUPS: MuscleGroup[] = [
   'Pecho',
