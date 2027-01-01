@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Calendar, CheckCircle2, Palette, User } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Calendar, CheckCircle2, Palette, User } from 'lucide-react';
 import { Button, Card, Input } from '@/components/ui/primitives';
 import { useAppStore, useCurrentProfile } from '@/store/useAppStore';
 import type { UserGender, WeightUnit } from '@/lib/types';
@@ -10,6 +10,7 @@ import type { UserGender, WeightUnit } from '@/lib/types';
 export default function OnboardingPage() {
   const router = useRouter();
   const profile = useCurrentProfile();
+  const initFromSupabase = useAppStore((s) => s.initFromSupabase);
   const updateProfile = useAppStore((s) => s.updateProfile);
 
   const [fullName, setFullName] = useState(profile?.full_name || '');
@@ -19,6 +20,21 @@ export default function OnboardingPage() {
     profile?.preferred_weight_unit || 'lbs'
   );
   const [weeklyGoal, setWeeklyGoal] = useState(String(profile?.weekly_goal || 4));
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    void initFromSupabase();
+  }, [initFromSupabase]);
+
+  useEffect(() => {
+    if (!profile) return;
+    setFullName((prev) => prev || profile.full_name || '');
+    setGender(profile.gender || 'male');
+    setBirthDate(profile.birth_date || '1995-01-01');
+    setWeightUnit(profile.preferred_weight_unit || 'lbs');
+    setWeeklyGoal(String(profile.weekly_goal || 4));
+  }, [profile]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-gender', gender);
@@ -27,15 +43,32 @@ export default function OnboardingPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    await updateProfile({
-      full_name: fullName.trim() || 'Atleta',
-      gender,
-      birth_date: birthDate || null,
-      preferred_weight_unit: weightUnit,
-      weekly_goal: Math.max(1, Math.min(7, Number(weeklyGoal) || 4)),
-      onboarding_completed: true,
-    });
-    router.replace('/');
+    setErrorMsg(null);
+    setSaving(true);
+    try {
+      const res = await updateProfile({
+        full_name: fullName.trim() || 'Atleta',
+        gender,
+        birth_date: birthDate || null,
+        preferred_weight_unit: weightUnit,
+        weekly_goal: Math.max(1, Math.min(7, Number(weeklyGoal) || 4)),
+        onboarding_completed: true,
+      });
+
+      if (res?.error) {
+        setErrorMsg(res.error);
+        return;
+      }
+
+      router.refresh();
+      window.location.href = '/';
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Error inesperado al guardar tu perfil.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -148,8 +181,18 @@ export default function OnboardingPage() {
               </div>
             </div>
 
-            <Button type="submit" size="lg" className="w-full mt-2">
-              <span>Continuar al Dashboard</span>
+            {errorMsg && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-3 text-xs text-[var(--danger)]"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <p className="leading-snug font-medium">{errorMsg}</p>
+              </div>
+            )}
+
+            <Button type="submit" size="lg" className="w-full mt-2" disabled={saving}>
+              <span>{saving ? 'Guardando perfil...' : 'Continuar al Dashboard'}</span>
               <ArrowRight className="h-4 w-4" />
             </Button>
           </form>

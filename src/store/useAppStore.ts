@@ -122,7 +122,21 @@ interface AppState {
   resetDemoData: () => void;
 
   // Profile & Preferences
-  updateProfile: (patch: Partial<Pick<Profile, 'full_name' | 'gender' | 'birth_date' | 'preferred_weight_unit' | 'preferred_distance_unit' | 'theme_mode' | 'weekly_goal' | 'onboarding_completed'>>) => Promise<void>;
+  updateProfile: (
+    patch: Partial<
+      Pick<
+        Profile,
+        | 'full_name'
+        | 'gender'
+        | 'birth_date'
+        | 'preferred_weight_unit'
+        | 'preferred_distance_unit'
+        | 'theme_mode'
+        | 'weekly_goal'
+        | 'onboarding_completed'
+      >
+    >
+  ) => Promise<{ error?: string; profile?: Profile }>;
   toggleThemeMode: () => void;
   setWeightUnit: (u: WeightUnit) => void;
   setDistanceUnit: (u: DistanceUnit) => void;
@@ -190,6 +204,28 @@ const seedOutdoor = createSeedOutdoorWorkouts();
 const seedMilestones = createSeedMilestones();
 const seedInteractions = createSeedInteractions();
 
+const DEMO_COOKIE_NAME = 'duofit_demo_user';
+
+function setDemoCookie(gender: UserGender | null) {
+  if (typeof document === 'undefined') return;
+  if (gender) {
+    document.cookie = `${DEMO_COOKIE_NAME}=${gender}; path=/; max-age=604800; SameSite=Lax`;
+  } else {
+    document.cookie = `${DEMO_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+  }
+}
+
+function getDemoCookie(): UserGender | null {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie.match(new RegExp(`(?:^|; )${DEMO_COOKIE_NAME}=([^;]*)`));
+  const val = match ? decodeURIComponent(match[1]) : null;
+  return val === 'male' || val === 'female' ? val : null;
+}
+
+function isDemoProfileId(id: string | null): boolean {
+  return id === DEMO_MALE_ID || id === DEMO_FEMALE_ID;
+}
+
 export const useAppStore = create<AppState>()(
   persist(
     (set, get) => ({
@@ -211,6 +247,37 @@ export const useAppStore = create<AppState>()(
       setHydrated: (v) => set({ hydrated: v }),
 
       initFromSupabase: async () => {
+        // 1. Si el usuario entró con un Perfil Demo local, NO pisar su sesión con Supabase
+        const demoCookie = getDemoCookie();
+        const curState = get();
+        if (demoCookie || (curState.mode === 'demo' && isDemoProfileId(curState.currentUserId) && !isSupabaseConfigured())) {
+          const targetId =
+            demoCookie === 'female'
+              ? DEMO_FEMALE_ID
+              : demoCookie === 'male'
+                ? DEMO_MALE_ID
+                : curState.currentUserId || DEMO_MALE_ID;
+          const hasSeedProfiles = curState.profiles.some((p) => p.id === targetId);
+          if (!hasSeedProfiles) {
+            set({
+              mode: 'demo',
+              authReady: true,
+              currentUserId: targetId,
+              profiles: createSeedProfiles(),
+              biometrics: createSeedBiometrics(),
+              exercises: BASE_EXERCISES,
+              routines: createSeedRoutines(),
+              sessions: createSeedSessions(),
+              outdoorWorkouts: createSeedOutdoorWorkouts(),
+              milestones: createSeedMilestones(),
+              interactions: createSeedInteractions(),
+            });
+          } else {
+            set({ mode: 'demo', authReady: true, currentUserId: targetId });
+          }
+          return;
+        }
+
         if (!isSupabaseConfigured()) {
           set({ mode: 'demo', authReady: true });
           return;
@@ -226,11 +293,43 @@ export const useAppStore = create<AppState>()(
         } = await supabase.auth.getUser();
 
         if (!user) {
+          // Respaldo: si no hay sesión real pero el usuario estaba usando un perfil demo persistido en estado
+          if (curState.mode === 'demo' && isDemoProfileId(curState.currentUserId)) {
+            set({ mode: 'demo', authReady: true });
+            return;
+          }
           set({ mode: 'supabase', currentUserId: null, authReady: true });
           return;
         }
 
         try {
+          // Verificar/crear fila en public.profiles usando maybeSingle() para evitar error si no existe aún
+          const ownProfileRes = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', user.id)
+            .maybeSingle();
+
+          if (!ownProfileRes.data) {
+            const fallbackGender: UserGender =
+              user.user_metadata?.gender === 'female' ? 'female' : 'male';
+            const fallbackName =
+              typeof user.user_metadata?.full_name === 'string' && user.user_metadata.full_name.trim()
+                ? user.user_metadata.full_name.trim()
+                : user.email?.split('@')[0] || 'Atleta';
+
+            await supabase.from('profiles').upsert(
+              {
+                id: user.id,
+                email: user.email ?? null,
+                full_name: fallbackName,
+                gender: fallbackGender,
+                onboarding_completed: false,
+              },
+              { onConflict: 'id' }
+            );
+          }
+
           const [
             profilesRes,
             bioRes,
@@ -254,6 +353,32 @@ export const useAppStore = create<AppState>()(
             supabase.from('activity_milestones').select('*').order('achieved_at', { ascending: false }),
             supabase.from('milestone_interactions').select('*').order('created_at', { ascending: true }),
           ]);
+
+          const loadedProfiles = (profilesRes.data || []) as Profile[];
+          const hasMe = loadedProfiles.some((p) => p.id === user.id);
+          const nowIso = new Date().toISOString();
+          const finalProfiles: Profile[] = hasMe
+            ? loadedProfiles
+            : [
+                ...loadedProfiles,
+                {
+                  id: user.id,
+                  email: user.email || '',
+                  full_name:
+                    typeof user.user_metadata?.full_name === 'string'
+                      ? user.user_metadata.full_name
+                      : user.email?.split('@')[0] || 'Atleta',
+                  gender: user.user_metadata?.gender === 'female' ? 'female' : 'male',
+                  birth_date: null,
+                  preferred_weight_unit: 'lbs',
+                  preferred_distance_unit: 'km',
+                  theme_mode: 'dark',
+                  weekly_goal: 4,
+                  onboarding_completed: false,
+                  created_at: nowIso,
+                  updated_at: nowIso,
+                },
+              ];
 
           const exercises: Exercise[] =
             exRes.data && exRes.data.length > 0 ? (exRes.data as Exercise[]) : BASE_EXERCISES;
@@ -280,7 +405,7 @@ export const useAppStore = create<AppState>()(
             mode: 'supabase',
             authReady: true,
             currentUserId: user.id,
-            profiles: (profilesRes.data || []) as Profile[],
+            profiles: finalProfiles,
             biometrics: (bioRes.data || []) as BiometricLog[],
             exercises,
             routines,
@@ -290,15 +415,52 @@ export const useAppStore = create<AppState>()(
             interactions: (intRes.data || []) as MilestoneInteraction[],
           });
         } catch {
-          set({ mode: 'supabase', authReady: true, currentUserId: user.id });
+          const nowIso = new Date().toISOString();
+          set({
+            mode: 'supabase',
+            authReady: true,
+            currentUserId: user.id,
+            profiles: [
+              {
+                id: user.id,
+                email: user.email || '',
+                full_name: user.email?.split('@')[0] || 'Atleta',
+                gender: user.user_metadata?.gender === 'female' ? 'female' : 'male',
+                birth_date: null,
+                preferred_weight_unit: 'lbs',
+                preferred_distance_unit: 'km',
+                theme_mode: 'dark',
+                weekly_goal: 4,
+                onboarding_completed: false,
+                created_at: nowIso,
+                updated_at: nowIso,
+              },
+            ],
+          });
         }
       },
 
       signInDemo: (gender) => {
+        setDemoCookie(gender);
+        const cur = get();
+        const targetId = gender === 'male' ? DEMO_MALE_ID : DEMO_FEMALE_ID;
+        const hasSeed = cur.profiles.some((p) => p.id === targetId);
         set({
           mode: 'demo',
           authReady: true,
-          currentUserId: gender === 'male' ? DEMO_MALE_ID : DEMO_FEMALE_ID,
+          currentUserId: targetId,
+          ...(hasSeed
+            ? {}
+            : {
+                profiles: createSeedProfiles(),
+                biometrics: createSeedBiometrics(),
+                exercises: BASE_EXERCISES,
+                routines: createSeedRoutines(),
+                sessions: createSeedSessions(),
+                outdoorWorkouts: createSeedOutdoorWorkouts(),
+                milestones: createSeedMilestones(),
+                interactions: createSeedInteractions(),
+              }),
           activeWorkout: null,
           lastSummary: null,
         });
@@ -307,10 +469,12 @@ export const useAppStore = create<AppState>()(
       switchDemoPartner: () => {
         const cur = get().currentUserId;
         const next = cur === DEMO_MALE_ID ? DEMO_FEMALE_ID : DEMO_MALE_ID;
+        setDemoCookie(next === DEMO_MALE_ID ? 'male' : 'female');
         set({ currentUserId: next, lastSummary: null });
       },
 
       signInWithSupabase: async (email, password) => {
+        setDemoCookie(null);
         const supabase = createClient();
         if (!supabase) return { error: 'Supabase no está configurado en .env.local.' };
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
@@ -320,6 +484,7 @@ export const useAppStore = create<AppState>()(
       },
 
       signUpWithSupabase: async ({ email, password, fullName, gender }) => {
+        setDemoCookie(null);
         const supabase = createClient();
         if (!supabase) return { error: 'Supabase no está configurado en .env.local.' };
         const siteUrl =
@@ -360,6 +525,7 @@ export const useAppStore = create<AppState>()(
       },
 
       signOut: async () => {
+        setDemoCookie(null);
         if (get().mode === 'supabase') {
           const supabase = createClient();
           await supabase?.auth.signOut();
@@ -386,18 +552,91 @@ export const useAppStore = create<AppState>()(
       },
 
       updateProfile: async (patch) => {
-        const userId = get().currentUserId;
-        if (!userId) return;
+        const curState = get();
+        let userId = curState.currentUserId;
         const now = new Date().toISOString();
-        set((s) => ({
-          profiles: s.profiles.map((p) =>
-            p.id === userId ? { ...p, ...patch, updated_at: now } : p
-          ),
-        }));
-        if (get().mode === 'supabase') {
+
+        if (curState.mode === 'supabase') {
           const supabase = createClient();
-          await supabase?.from('profiles').update({ ...patch, updated_at: now }).eq('id', userId);
+          if (!supabase) {
+            return { error: 'Cliente de Supabase no disponible.' };
+          }
+
+          // Garantizar que tenemos el userId real de auth.users incluso tras recargar /onboarding
+          const {
+            data: { user },
+            error: userError,
+          } = await supabase.auth.getUser();
+          if (userError || !user) {
+            return { error: 'Tu sesión expiró. Vuelve a iniciar sesión.' };
+          }
+          userId = user.id;
+
+          const existingLocal = curState.profiles.find((p) => p.id === userId);
+          const payload = {
+            id: userId,
+            email: existingLocal?.email || user.email || null,
+            full_name:
+              patch.full_name ??
+              existingLocal?.full_name ??
+              (typeof user.user_metadata?.full_name === 'string' && user.user_metadata.full_name.trim()
+                ? user.user_metadata.full_name.trim()
+                : user.email?.split('@')[0] || 'Atleta'),
+            gender:
+              patch.gender ??
+              existingLocal?.gender ??
+              (user.user_metadata?.gender === 'female' ? 'female' : 'male'),
+            birth_date: patch.birth_date !== undefined ? patch.birth_date : existingLocal?.birth_date ?? null,
+            preferred_weight_unit:
+              patch.preferred_weight_unit ?? existingLocal?.preferred_weight_unit ?? 'lbs',
+            preferred_distance_unit:
+              patch.preferred_distance_unit ?? existingLocal?.preferred_distance_unit ?? 'km',
+            theme_mode: patch.theme_mode ?? existingLocal?.theme_mode ?? 'dark',
+            weekly_goal: patch.weekly_goal ?? existingLocal?.weekly_goal ?? 4,
+            onboarding_completed:
+              patch.onboarding_completed !== undefined
+                ? patch.onboarding_completed
+                : existingLocal?.onboarding_completed ?? false,
+            updated_at: now,
+          };
+
+          const { data, error } = await supabase
+            .from('profiles')
+            .upsert(payload, { onConflict: 'id' })
+            .select()
+            .single();
+
+          if (error || !data) {
+            return {
+              error:
+                error?.message ||
+                'No se pudo guardar el perfil en Supabase. Verifica las políticas RLS de la tabla profiles.',
+            };
+          }
+
+          const saved = data as Profile;
+          set((s) => {
+            const exists = s.profiles.some((p) => p.id === saved.id);
+            return {
+              currentUserId: saved.id,
+              profiles: exists
+                ? s.profiles.map((p) => (p.id === saved.id ? saved : p))
+                : [...s.profiles, saved],
+            };
+          });
+          return { profile: saved };
         }
+
+        if (!userId) return { error: 'No hay perfil activo.' };
+        let updatedProfile: Profile | undefined;
+        set((s) => ({
+          profiles: s.profiles.map((p) => {
+            if (p.id !== userId) return p;
+            updatedProfile = { ...p, ...patch, updated_at: now };
+            return updatedProfile;
+          }),
+        }));
+        return { profile: updatedProfile };
       },
 
       toggleThemeMode: () => {
@@ -1410,6 +1649,7 @@ export const useAppStore = create<AppState>()(
         state?.setHydrated(true);
       },
       partialize: (state) => ({
+        mode: state.mode,
         currentUserId: state.currentUserId,
         profiles: state.profiles,
         biometrics: state.biometrics,

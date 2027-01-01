@@ -115,10 +115,24 @@ export function isBiometricCheckInRequired(logs: BiometricLog[], now = new Date(
     };
   }
 
-  const sorted = [...logs].sort((a, b) => b.recorded_at.localeCompare(a.recorded_at));
+  const sorted = [...logs]
+    .filter((l) => Boolean(l.recorded_at))
+    .sort((a, b) => b.recorded_at.localeCompare(a.recorded_at));
   const lastLog = sorted[0];
-  const lastDate = parseISO(`${lastLog.recorded_at}T12:00:00`);
-  const days = differenceInCalendarDays(now, lastDate);
+  if (!lastLog) {
+    return {
+      required: true,
+      reason: 'Completa tu primer check-in biométrico mensual para iniciar tu historial.',
+      daysSinceLast: null,
+      lastLog: null,
+    };
+  }
+
+  // Usar solo la parte YYYY-MM-DD en mediodía local para evitar desfases UTC vs hora local
+  const datePart = lastLog.recorded_at.slice(0, 10);
+  const lastDate = parseISO(`${datePart}T12:00:00`);
+  const todayLocal = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
+  const days = differenceInCalendarDays(todayLocal, lastDate);
 
   if (days >= 30) {
     return {
@@ -129,7 +143,7 @@ export function isBiometricCheckInRequired(logs: BiometricLog[], now = new Date(
     };
   }
 
-  if (!isSameMonth(lastDate, now)) {
+  if (days > 0 && !isSameMonth(lastDate, todayLocal)) {
     return {
       required: true,
       reason: 'Ha iniciado un nuevo mes calendario sin registro biométrico.',
@@ -138,7 +152,7 @@ export function isBiometricCheckInRequired(logs: BiometricLog[], now = new Date(
     };
   }
 
-  return { required: false, reason: null, daysSinceLast: days, lastLog };
+  return { required: false, reason: null, daysSinceLast: Math.max(0, days), lastLog };
 }
 
 export function computeBiometricDelta(current: BiometricLog | null, previous: BiometricLog | null) {

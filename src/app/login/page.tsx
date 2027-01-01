@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Dumbbell, Lock, Mail, ShieldCheck, User } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Dumbbell, Lock, Mail, ShieldCheck, User } from 'lucide-react';
 import { Button, Card, Input } from '@/components/ui/primitives';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 import { useAppStore } from '@/store/useAppStore';
@@ -25,6 +25,8 @@ export default function LoginPage() {
   const [fullName, setFullName] = useState('');
   const [gender, setGender] = useState<UserGender>('male');
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-gender', gender);
@@ -33,56 +35,69 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+
     if (!supabaseReady) {
-      pushToast({
-        title: 'Modo Demo activo',
-        description:
-          'Configura NEXT_PUBLIC_SUPABASE_URL y ANON_KEY en .env.local para login real, o accede con un perfil demo abajo.',
-        type: 'info',
-      });
+      const msg =
+        'Supabase no está configurado en .env.local. Usa los perfiles demo de abajo o verifica NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY.';
+      setInfoMsg(msg);
+      pushToast({ title: 'Modo Demo activo', description: msg, type: 'info' });
       return;
     }
 
     setLoading(true);
-    const res =
-      tab === 'login'
-        ? await signInWithSupabase(email, password)
-        : await signUpWithSupabase({ email, password, fullName, gender });
-    setLoading(false);
+    try {
+      const res =
+        tab === 'login'
+          ? await signInWithSupabase(email, password)
+          : await signUpWithSupabase({ email, password, fullName, gender });
 
-    if (res.error) {
-      pushToast({
-        title: tab === 'login' ? 'No se pudo iniciar sesión' : 'No se pudo crear la cuenta',
-        description: res.error,
-        type: 'error',
-      });
-      return;
-    }
+      if (res.error) {
+        setErrorMsg(res.error);
+        pushToast({
+          title: tab === 'login' ? 'No se pudo iniciar sesión' : 'No se pudo crear la cuenta',
+          description: res.error,
+          type: 'error',
+        });
+        return;
+      }
 
-    if (tab === 'signup' && 'needsEmailConfirmation' in res && res.needsEmailConfirmation) {
-      pushToast({
-        title: 'Revisa tu correo',
-        description:
-          'Te enviamos un enlace de confirmación. Si prefieres acceso inmediato, desactiva "Confirm email" en Supabase Auth.',
-        type: 'info',
-      });
-      setTab('login');
-      return;
-    }
+      if (tab === 'signup' && 'needsEmailConfirmation' in res && res.needsEmailConfirmation) {
+        const msg =
+          'Te enviamos un enlace de confirmación. Si prefieres acceso inmediato, desactiva "Confirm email" en Supabase Auth.';
+        setInfoMsg(msg);
+        pushToast({ title: 'Revisa tu correo', description: msg, type: 'info' });
+        setTab('login');
+        return;
+      }
 
-    if (tab === 'signup') {
-      pushToast({
-        title: 'Cuenta creada',
-        description: 'Sesión iniciada correctamente.',
-        type: 'success',
-      });
+      const target = tab === 'signup' ? '/onboarding' : '/';
+      router.refresh();
+      window.location.href = target;
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Ocurrió un error inesperado al autenticar.';
+      setErrorMsg(message);
+      pushToast({ title: 'Error de autenticación', description: message, type: 'error' });
+    } finally {
+      setLoading(false);
     }
-    router.replace(tab === 'signup' ? '/onboarding' : '/');
   };
 
   const handleDemo = (g: UserGender) => {
-    signInDemo(g);
-    router.replace('/');
+    setErrorMsg(null);
+    setInfoMsg(null);
+    try {
+      signInDemo(g);
+      router.refresh();
+      window.location.href = '/';
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'No se pudo iniciar el perfil demo.';
+      setErrorMsg(message);
+      pushToast({ title: 'Error en modo demo', description: message, type: 'error' });
+    }
   };
 
   return (
@@ -200,6 +215,25 @@ export default function LoginPage() {
               />
               <Lock className="pointer-events-none absolute right-3.5 top-9 h-4 w-4 text-[var(--text-soft)]" />
             </div>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-3 text-xs text-[var(--danger)]"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <p className="leading-snug font-medium">{errorMsg}</p>
+              </div>
+            )}
+
+            {infoMsg && (
+              <div
+                role="status"
+                className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-3 text-xs text-[var(--accent-bright)] leading-snug font-medium"
+              >
+                {infoMsg}
+              </div>
+            )}
 
             <Button type="submit" size="lg" className="w-full" disabled={loading}>
               <span>{loading ? 'Verificando...' : tab === 'login' ? 'Entrar' : 'Registrarme'}</span>

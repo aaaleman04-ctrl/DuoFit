@@ -1,9 +1,17 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
+export const DEMO_MODE_COOKIE = 'duofit_demo_user';
+
 export async function updateSession(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  // Permitir navegación libre cuando el usuario activó un Perfil Demo local
+  const demoUserCookie = request.cookies.get(DEMO_MODE_COOKIE)?.value;
+  if (demoUserCookie === 'male' || demoUserCookie === 'female') {
+    return NextResponse.next({ request });
+  }
 
   if (!url || !key || url.includes('tu-proyecto.supabase.co') || key.includes('tu-anon-key')) {
     return NextResponse.next({ request });
